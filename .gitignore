@@ -1,0 +1,17 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Local models, caches & audio artifacts
+voices/
+models/
+.hf_cache/
+*.wav
+*.onnx
+*.bin
+
+# Secrets & local overrides
+.env
