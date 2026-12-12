@@ -16,9 +16,10 @@ def create_chat_session(
     personality_file: Path,
     model_name: str,
     temperature: float = 0.85,
+    startup_context: str = "",
 ):
     system_prompt = load_personality(personality_file)
-    client = genai.Client()  # Kept alive by caller so HTTP client isn't closed
+    client = genai.Client()
     chat = client.chats.create(
         model=model_name,
         config=types.GenerateContentConfig(
@@ -26,6 +27,14 @@ def create_chat_session(
             temperature=temperature,
         ),
     )
+
+    if startup_context.strip():
+        seed_message = (
+            f"{startup_context.strip()}\n\n"
+            "Acknowledge readiness briefly in character without repeating this block."
+        )
+        chat.send_message(seed_message)
+
     return client, chat
 
 

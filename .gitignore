@@ -13,5 +13,8 @@ models/
 *.onnx
 *.bin
 
+# Data
+glados/data/
+
 # Secrets & local overrides
 .env
