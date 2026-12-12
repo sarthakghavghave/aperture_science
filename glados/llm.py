@@ -17,6 +17,7 @@ def create_chat_session(
     model_name: str,
     temperature: float = 0.85,
     startup_context: str = "",
+    tools: list | None = None,
 ):
     system_prompt = load_personality(personality_file)
     client = genai.Client()
@@ -25,6 +26,7 @@ def create_chat_session(
         config=types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=temperature,
+            tools=tools or [],
         ),
     )
 
