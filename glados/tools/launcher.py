@@ -16,6 +16,8 @@ DEFAULT_SHORTCUTS: dict[str, Any] = {
         "youtube": "https://www.youtube.com",
         "github": "https://github.com",
     },
+    "allowed_processes": {},
+    "kerbal_mode_close": [],
 }
 
 
