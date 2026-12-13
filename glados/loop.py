@@ -5,7 +5,7 @@ from .llm import create_chat_session, generate_reply
 from .memory.consolidation import save_session_handoff
 from .memory.retrieval import build_startup_context
 from .memory.store import MemoryStore
-from .memory.tools import build_memory_tools
+from .tools.registry import build_all_tools
 from .stt import load_stt_model, transcribe_audio
 from .tts import load_tts_voice, synthesize_speech
 
@@ -13,7 +13,7 @@ from .tts import load_tts_voice, synthesize_speech
 def run_assistant(cfg: GladosConfig) -> None:
     memory_store = MemoryStore(cfg.memory_data_dir)
     startup_context = build_startup_context(memory_store)
-    memory_tools = build_memory_tools(memory_store)
+    all_tools = build_all_tools(cfg, memory_store)
 
     print("Loading GLaDOS voice (TTS) and ears (STT)...")
     t_load0 = time.perf_counter()
@@ -26,7 +26,7 @@ def run_assistant(cfg: GladosConfig) -> None:
         model_name=cfg.gemini_model,
         temperature=cfg.temperature,
         startup_context=startup_context,
-	tools=memory_tools,
+	tools=all_tools,
     )
 
     recent_turns: list[tuple[str, str]] = []

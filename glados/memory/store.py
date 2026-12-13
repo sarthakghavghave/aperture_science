@@ -24,12 +24,15 @@ class MemoryStore:
             self._write_json(
                 self.permanent_path,
                 {
-                    "user": {"name": "Sarthak", "nick_names":["weirdo","stupid","unlikable loner","lunatic","crazy"], "notes": []},
+                    "user": {"name": "Sarthak", "nick_names":["weirdo","stupid","unlikable loner","lunatic","crazy"], "personality":"Introverted nerd, Socially awkward and unlikable, Silly, No best friend, loner, reserved", "loves":["science", "thought experiments", "space", "astronomy", "physics", "chemistry", "biology"], "notes": []},
                     "relationship": {
-                        "dynamic": "Science exploration, teammate and assisstant, mission collaboration between user and GLaDOS. Secretly helpful to user"
+                        "dynamic": "Science exploration, teammate and assistant, mission collaboration between user and GLaDOS. Secretly helpful to user"
                     },
                     "capabilities": [
                         "Voice interaction via local STT and GLaDOS Piper TTS",
+			"Physics, Chemistry, Biology, Maths, Astronomy, Space Science, Quantum Physics",
+			"Opening installed applications and websites on browsers",
+			"Science exploration, thought experimentation and abstract ideas",
                         "Rocketry, orbital mechanics, delta-v, TWR, and KSP assistance",
                     ],
                 },

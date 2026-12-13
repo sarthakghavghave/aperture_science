@@ -14,22 +14,39 @@ def build_startup_context(store: MemoryStore, max_dynamic_items: int = 12) -> st
     caps = perm.get("capabilities", [])
 
     if user_info:
-        lines.append(f"Permanent User: {user_info}")
+        name = user_info.get("name", "User")
+        nicknames = ", ".join(user_info.get("nick_names", []))
+        personality = user_info.get("personality", "")
+        loves = ", ".join(user_info.get("loves", []))
+        notes = "; ".join(user_info.get("notes", []))
+
+        user_parts = [f"Name: {name}"]
+        if nicknames:
+            user_parts.append(f"Playful nicknames/roasts: {nicknames}")
+        if personality:
+            user_parts.append(f"Traits: {personality}")
+        if loves:
+            user_parts.append(f"Interests: {loves}")
+        if notes:
+            user_parts.append(f"Notes: {notes}")
+        lines.append("Permanent User -> " + " | ".join(user_parts))
+
     if rel_info:
-        lines.append(f"Permanent Bond: {rel_info}")
+        lines.append(f"Permanent Bond -> {rel_info.get('dynamic', rel_info)}")
+
     if caps:
-        lines.append("Permanent Capabilities: " + "; ".join(caps))
+        lines.append("Permanent Capabilities -> " + "; ".join(caps))
 
     if dynamic_items:
         dyn_str = " | ".join(
             f"{d.get('key')}: {d.get('value')}" for d in dynamic_items
         )
-        lines.append(f"Dynamic State: {dyn_str}")
+        lines.append(f"Dynamic State -> {dyn_str}")
     else:
-        lines.append("Dynamic State: None yet.")
+        lines.append("Dynamic State -> None yet.")
 
     if handoff:
-        lines.append(f"Where We Left Off: {handoff}")
+        lines.append(f"Where We Left Off -> {handoff}")
 
     return "\n".join(lines)
 

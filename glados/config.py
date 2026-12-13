@@ -23,6 +23,7 @@ def load_env_file(env_path: Path = REPO_ROOT / ".env") -> None:
 class GladosConfig:
     glados_dir: Path = GLADOS_DIR
     memory_data_dir: Path = GLADOS_DIR / "data" / "memory"
+    tools_data_dir: Path = GLADOS_DIR / "data" / "tools"
     voice_model: Path = GLADOS_DIR / "voices" / "glados.onnx"
     stt_model_dir: Path = GLADOS_DIR / "models" / "whisper-base-en"
     personality_file: Path = GLADOS_DIR / "prompts" / "glados_personality.txt"
