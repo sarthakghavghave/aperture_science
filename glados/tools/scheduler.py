@@ -11,6 +11,7 @@ try:
 except ImportError:
     winsound = None  # Non-Windows fallback
 
+COUNTDOWN_LEAD_SECONDS = 12.0
 
 class ReminderScheduler:
     def __init__(self, reminders_path: Path, poll_interval: float = 1.0) -> None:
@@ -63,6 +64,7 @@ class ReminderScheduler:
     def _watch_loop(self) -> None:
         while not self._stop_event.wait(self._poll_interval):
             now = self._now()
+            countdown_items: list[dict[str, Any]] = []
             due_items: list[dict[str, Any]] = []
 
             with self._lock:
@@ -79,20 +81,42 @@ class ReminderScheduler:
                     except Exception:
                         continue
 
+                    remaining = (target - now).total_seconds()
+                    kind = str(item.get("kind") or "reminder").strip().lower()
+
+                    if (
+                        kind in ("reminder", "alarm")
+                        and not item.get("countdown_fired")
+                        and 5.0 < remaining <= COUNTDOWN_LEAD_SECONDS
+                    ):
+                        item["countdown_fired"] = True
+                        changed = True
+                        pre_due = dict(item)
+                        pre_due["phase"] = "countdown"
+                        pre_due["countdown_seconds"] = max(1, int(remaining))
+                        countdown_items.append(pre_due)
+
                     if now >= target:
-                        due_items.append(dict(item))
+                        due_entry = dict(item)
+                        due_entry["phase"] = "due"
+                        due_items.append(due_entry)
                         repeat = (item.get("repeat") or "").lower().strip()
                         if repeat == "daily":
                             next_target = target + timedelta(days=1)
                             while next_target <= now:
                                 next_target += timedelta(days=1)
                             item["trigger_at"] = next_target.isoformat(timespec="seconds")
+                            item["countdown_fired"] = False
                         else:
                             item["fired"] = True
                         changed = True
 
                 if changed:
                     self._save_items(items)
+
+            for pre in countdown_items:
+                self.alert_queue.put(pre)
+                self.alert_event.set()
 
             for due in due_items:
                 self._play_alert_tone(due.get("kind", "reminder"))
@@ -147,6 +171,7 @@ class ReminderScheduler:
             "title": clean_title,
             "trigger_at": target.isoformat(timespec="seconds"),
             "repeat": repeat.strip().lower(),
+            "countdown_fired": False,
             "fired": False,
         }
 
@@ -231,12 +256,12 @@ def build_scheduler_tools(reminders_path: Path) -> tuple[list, ReminderScheduler
         repeat: str = "",
     ) -> str:
         """Schedule a reminder, alarm, or event alert.
-        - For relative times (e.g., 'in 15 minutes', 'in 2 hours'), pass `in_minutes`.
-        - For specific clock times/dates (e.g., 'at 6:30 PM', 'tomorrow at 9 AM'),
+- For relative times (e.g., 'in 15 minutes', 'in 2 hours'), pass `in_minutes`.
+- For specific clock times/dates (e.g., 'at 6:30 PM', 'tomorrow at 9 AM'),
           call `get_current_time` first and pass local ISO format `YYYY-MM-DDTHH:MM:SS`
           in `trigger_at_iso`.
-        - `kind`: 'reminder', 'alarm', or 'event'.
-        - `repeat`: optional 'daily' for recurring alarms.
+- `kind`: 'reminder', 'alarm', or 'event'.
+- `repeat`: optional 'daily' for recurring alarms.
         """
         return scheduler.add_item(
             title=title,

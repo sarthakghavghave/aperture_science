@@ -1,9 +1,9 @@
 from queue import Empty
 import threading
 import time
+from typing import Any
 import numpy as np
 import sounddevice as sd
-from typing import Any
 
 from .audio_capture import play_audio, record_push_to_talk, wait_for_prompt_or_alert
 from .config import GladosConfig
@@ -12,6 +12,7 @@ from .memory.consolidation import save_session_handoff
 from .memory.retrieval import build_startup_context
 from .memory.store import MemoryStore
 from .stt import load_stt_model, transcribe_audio
+from .tools.countdown import LocalCountdownPlayer, extract_mode_and_action
 from .tools.registry import build_all_tools
 from .tts import load_tts_voice, synthesize_speech
 
@@ -68,6 +69,7 @@ def _drain_due_alerts(
     chat: Any,
     voice: Any,
     recent_turns: list[tuple[str, str]],
+    countdown_player: LocalCountdownPlayer,
 ) -> bool:
     fired_any = False
     while True:
@@ -77,8 +79,21 @@ def _drain_due_alerts(
             break
 
         fired_any = True
+        phase = str(due.get("phase") or "due")
         kind = str(due.get("kind") or "reminder")
         title = str(due.get("title") or "Scheduled item")
+
+        if phase == "countdown":
+            mode, action = extract_mode_and_action(title, kind=kind)
+            secs = int(due.get("countdown_seconds") or 10)
+            countdown_player.run_countdown(
+                voice,
+                mode=mode,
+                action=action,
+                seconds=secs,
+            )
+            continue
+
         alert_prompt = (
             f"[SCHEDULED {kind.upper()} DUE NOW] Task/Message: '{title}'. "
             "Announce this in character, and if this describes an actionable task "
@@ -175,6 +190,9 @@ def run_assistant(cfg: GladosConfig) -> None:
     stt_model = load_stt_model(cfg.stt_model_dir)
     print(f"Models loaded in {time.perf_counter() - t_load0:.2f}s.")
 
+    countdown_player = LocalCountdownPlayer(synthesize_speech, play_audio)
+    countdown_player.warm_digits(voice, start_from=10)
+
     _client, chat = create_chat_session(
         personality_file=cfg.personality_file,
         model_name=cfg.gemini_model,
@@ -189,7 +207,13 @@ def run_assistant(cfg: GladosConfig) -> None:
 
     try:
         while True:
-            if _drain_due_alerts(scheduler, chat, voice, recent_turns):
+            if _drain_due_alerts(
+                scheduler,
+                chat,
+                voice,
+                recent_turns,
+                countdown_player,
+            ):
                 need_prompt = True
                 continue
 
@@ -205,7 +229,13 @@ def run_assistant(cfg: GladosConfig) -> None:
             if user_text is None:
                 break
 
-            if _drain_due_alerts(scheduler, chat, voice, recent_turns):
+            if _drain_due_alerts(
+                scheduler,
+                chat,
+                voice,
+                recent_turns,
+                countdown_player,
+            ):
                 continue
 
             if not user_text:

@@ -117,8 +117,8 @@ class SystemLauncher:
             os.startfile(value)
 
     def _status(self, msg: str, val: str = "", final: bool = False):
-    	print(f"\r[Launcher] {val} {msg:<40}", end="", flush=True)
-    	if final:
+        print(f"\r[Launcher] {val} {msg:<40}", end="", flush=True)
+        if final:
             print()  
 
     def open_app(self, app_name: str) -> str:
@@ -218,24 +218,24 @@ class SystemLauncher:
             elif raw_key.startswith(("http://", "https://")):
                 target_url = site_or_url.strip()
             else:
-            	filler = {"open", "the", "a", "an", "on", "in", "browser", "repo", "repository", "page", "site"}
-            	query_tokens = [
-                	t for t in re.split(r"[\s_\-]+", raw_key) if t and t not in filler
+                filler = {"open", "the", "a", "an", "on", "in", "browser", "repo", "repository", "page", "site"}
+                query_tokens = [
+                    t for t in re.split(r"[\s_\-]+", raw_key) if t and t not in filler
             	]
-            	best_score = 0
-            	best_url: str | None = None
+                best_score = 0
+                best_url: str | None = None
 
-            	for key, url in urls.items():
-                	key_tokens = set(re.split(r"[\s_\-]+", key))
-                	overlap = sum(1 for tok in query_tokens if tok in key_tokens)
-                	if overlap > 0:
-                    		# Prefer higher token overlap, then more specific (longer) keys
-                    		score = overlap * 10 + len(key_tokens)
-                    		if score > best_score:
-                        		best_score = score
-                        		best_url = url
-
-            	target_url = best_url
+                for key, url in urls.items():
+                    key_tokens = set(re.split(r"[\s_\-]+", key))
+                    overlap = sum(1 for tok in query_tokens if tok in key_tokens)
+                    if overlap > 0:
+                    	# Prefer higher token overlap, then more specific (longer) keys
+                        score = overlap * 10 + len(key_tokens)
+                        if score > best_score:
+                            best_score = score
+                            best_url = url
+                
+                target_url = best_url
 
             if not target_url:
                 available = ", ".join(sorted(urls.keys())) or "none"
