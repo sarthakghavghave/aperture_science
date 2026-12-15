@@ -97,11 +97,18 @@ class SystemLauncher:
         if q in installed:
             return q, installed[q]
 
-        for name, target in installed.items():
-            if q in name:
-                return name, target
+        matches = [
+            (name, target)
+            for name, target in installed.items()
+            if q in name
+        ]
 
-        return None
+        if not matches:
+            return None
+
+        matches.sort(key=lambda item: (len(item[0]), item[0]))
+
+        return matches[0]
 
     def _launch_target(self, kind: str, value: str) -> None:
         if kind == "uwp":
@@ -109,8 +116,8 @@ class SystemLauncher:
         else:
             os.startfile(value)
 
-    def _status(self, msg: str, final: bool = False):
-    	print(f"\r[Launcher] {msg:<40}", end="", flush=True)
+    def _status(self, msg: str, val: str = "", final: bool = False):
+    	print(f"\r[Launcher] {val} {msg:<40}", end="", flush=True)
     	if final:
             print()  
 
@@ -125,33 +132,37 @@ class SystemLauncher:
         if key in manual_apps:
             target = manual_apps[key]
             kind = "uwp" if "\\" in target and not target.endswith(".exe") else "path"
-            self._launch_target(kind, target)
-            self._status("App launched!", final=True)
-            return f"Launched configured app '{key}'."
+            try:
+               self._launch_target(kind, target)
+               self._status("Launched!", val=key, final=True)
+               return f"Launched configured app '{key}'."
+            except Exception as exc:
+               self._status("Launch failed!", val=key, final=True)
+               return f"Failed to launch configured app '{key}': {exc}"
 
         matched = self._match_installed_app(key)
         if matched:
             matched_name, (kind, value) = matched
             try:
                 self._launch_target(kind, value)
-                self._status("App is running...", final=True)
+                self._status("Launched!", val=key, final=True)
                 return f"Launched '{matched_name}'."
             except Exception as exc:
-                self._status("Found but failed to launch!", final=True)
+                self._status("Found but failed to launch!", val=matched_name ,final=True)
                 print(exc)
                 return f"Found '{matched_name}' but failed to launch: {exc}"
 
         if shutil.which(key):
             try:
                 subprocess.Popen([key])
-                self._status("App Launched!", final=True)
+                self._status("Launched!", val=key, final=True)
                 return f"Launched '{key}' from PATH."
             except Exception as exc:
-                self._status("Found but failed to launch!", final=True)
+                self._status("Found but failed to launch!", val=key, final=True)
                 print(exc)
                 return f"Failed to launch '{key}' from PATH: {exc}"
 
-        self._status("Not Found...", final=True)
+        self._status("Not Found!", val=key, final=True)
         return f"Could not find any installed application matching '{app_name}'."
 
     def _open_url_in_browser(self, url: str, browser_pref: str) -> str:

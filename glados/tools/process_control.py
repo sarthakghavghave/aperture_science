@@ -118,10 +118,12 @@ class ProcessController:
             return f"Error attempting to close '{alias}' ({exe_name}): {exc}"
 
         if self._wait_until_stopped(exe_name, self.exit_wait_seconds):
+            print(f"[Process Control] {exe_name} closed")
             return f"Closed '{alias}' ({exe_name})."
 
         try:
             force = self._run_taskkill(exe_name, force=True)
+            print(f"[Process Control] {exe_name} force closed")
         except (subprocess.SubprocessError, OSError) as exc:
             return f"Error force-closing '{alias}' ({exe_name}): {exc}"
 
@@ -173,7 +175,9 @@ class ProcessController:
 
         try:
             ksp_status = self._open_app("ksp")
+            print(f"[Process Control] Kerbal Mode Activated")
         except Exception as exc:
+            print(f"[Kerbal Mode] Failed to activate")
             ksp_status = f"Failed to launch KSP: {exc}"
 
         results.append(ksp_status)
@@ -190,6 +194,7 @@ class ProcessController:
             return "'ksp' is not on the allowed processes list."
 
         alias, exe_name = resolved
+        print(f"[Process Control] Kerbal Mode Deactivated")
         return self._close_single_allowlisted(alias, exe_name)
 
 

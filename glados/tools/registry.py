@@ -6,13 +6,17 @@ from .process_control import build_process_tools
 from .media_controller import build_media_tools
 from .web_search import build_web_search_tools
 from .science_feed import build_science_feed_tools
+from .scheduler import ReminderScheduler, build_scheduler_tools
 
 
 def build_all_tools(cfg: GladosConfig, memory_store: MemoryStore) -> list:
     shortcuts_path = cfg.tools_data_dir / "shortcuts.json"
     news_feed_path = cfg.tools_data_dir / "news_feeds.json"
+    reminders_path = cfg.tools_data_dir / "reminders.json"
     launcher = SystemLauncher(shortcuts_path)
 
+    scheduler_tools, scheduler = build_scheduler_tools(reminders_path)
+    
     tools: list = []
     tools.extend(build_memory_tools(memory_store))
     tools.extend(build_launcher_tools(shortcuts_path))
@@ -20,5 +24,6 @@ def build_all_tools(cfg: GladosConfig, memory_store: MemoryStore) -> list:
     tools.extend(build_media_tools())
     tools.extend(build_web_search_tools())
     tools.extend(build_science_feed_tools(news_feed_path))
+    tools.extend(scheduler_tools)
     
-    return tools
+    return (tools, scheduler)
