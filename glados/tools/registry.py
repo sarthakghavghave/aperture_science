@@ -20,7 +20,16 @@ def build_all_tools(cfg: GladosConfig, memory_store: MemoryStore) -> list:
     tools: list = []
     tools.extend(build_memory_tools(memory_store))
     tools.extend(build_launcher_tools(shortcuts_path))
-    tools.extend(build_process_tools(shortcuts_path, launcher.open_app))
+    tools.extend(
+        build_process_tools(
+            shortcuts_path,
+            launcher.open_app,
+            open_ksp_callback=lambda: launcher.open_app(
+                "ksp",
+                use_target_directory=True,
+            ),
+        )
+    )
     tools.extend(build_media_tools())
     tools.extend(build_web_search_tools())
     tools.extend(build_science_feed_tools(news_feed_path))

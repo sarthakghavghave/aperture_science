@@ -14,9 +14,11 @@ class ProcessController:
         kill_tree: bool = True,
         poll_interval: float = 0.2,
         exit_wait_seconds: float = 2.0,
+        open_ksp_callback: Callable[[], str] | None = None,
     ) -> None:
         self.shortcuts_path = Path(shortcuts_path)
         self._open_app = open_app_callback
+        self._open_ksp = open_ksp_callback
         self.kill_tree = kill_tree
         self.poll_interval = poll_interval
         self.exit_wait_seconds = exit_wait_seconds
@@ -174,7 +176,11 @@ class ProcessController:
             results.append(self._close_single_allowlisted(alias, exe_name))
 
         try:
-            ksp_status = self._open_app("ksp")
+            ksp_status = (
+                self._open_ksp()
+                if self._open_ksp is not None
+                else self._open_app("ksp")
+            )
             print(f"[Process Control] Kerbal Mode Activated")
         except Exception as exc:
             print(f"[Kerbal Mode] Failed to activate")
@@ -199,9 +205,15 @@ class ProcessController:
 
 
 def build_process_tools(
-    shortcuts_path: Path, open_app_callback: Callable[[str], str]
+    shortcuts_path: Path,
+    open_app_callback: Callable[[str], str],
+    open_ksp_callback: Callable[[], str] | None = None,
 ) -> list:
-    controller = ProcessController(shortcuts_path, open_app_callback)
+    controller = ProcessController(
+        shortcuts_path,
+        open_app_callback,
+        open_ksp_callback=open_ksp_callback,
+    )
 
     def close_application(app_name: str) -> str:
         """Check if an allowlisted application is running in the background and

@@ -110,9 +110,17 @@ class SystemLauncher:
 
         return matches[0]
 
-    def _launch_target(self, kind: str, value: str) -> None:
+    def _launch_target(
+        self,
+        kind: str,
+        value: str,
+        *,
+        cwd: Path | None = None,
+    ) -> None:
         if kind == "uwp":
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{value}"])
+        elif cwd is not None:
+            subprocess.Popen([value], cwd=cwd)
         else:
             os.startfile(value)
 
@@ -121,7 +129,12 @@ class SystemLauncher:
         if final:
             print()  
 
-    def open_app(self, app_name: str) -> str:
+    def open_app(
+        self,
+        app_name: str,
+        *,
+        use_target_directory: bool = False,
+    ) -> str:
         self._status("Searching...")
         data = self._load()
         manual_apps: dict[str, str] = {
@@ -133,12 +146,18 @@ class SystemLauncher:
             target = manual_apps[key]
             kind = "uwp" if "\\" in target and not target.endswith(".exe") else "path"
             try:
-               self._launch_target(kind, target)
-               self._status("Launched!", val=key, final=True)
-               return f"Launched configured app '{key}'."
+                target_path = Path(target)
+                cwd = (
+                    target_path.resolve().parent
+                    if use_target_directory and target_path.is_absolute()
+                    else None
+                )
+                self._launch_target(kind, target, cwd=cwd)
+                self._status("Launched!", val=key, final=True)
+                return f"Launched configured app '{key}'."
             except Exception as exc:
-               self._status("Launch failed!", val=key, final=True)
-               return f"Failed to launch configured app '{key}': {exc}"
+                self._status("Launch failed!", val=key, final=True)
+                return f"Failed to launch configured app '{key}': {exc}"
 
         matched = self._match_installed_app(key)
         if matched:
