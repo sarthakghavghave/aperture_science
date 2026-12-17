@@ -5,8 +5,8 @@ def build_handoff_prompt(recent_turns: list[tuple[str, str]]) -> str:
     """Ask the model for a concise plain-text handoff summary before exit."""
     formatted = "\n".join(f"User: {u}\nGLaDOS: {a}" for u, a in recent_turns[-6:])
     return (
-        "Write a brief plain-text handoff summary (2 to 3 short sentences max) capturing "
-        "current context, active goals, and where we left off so our next session can "
+        "Write a brief plain-text handoff summary (2 to 3 short sentences max) in first person speech,"
+        "capturing the current context, active goals, and where we left off so our next session can "
         "continue seamlessly. No markdown, bullets, emojis, or extra commentary.\n\n"
         f"{formatted}"
     )
