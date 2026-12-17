@@ -1,8 +1,15 @@
+import csv
+import ctypes
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable
+from ctypes import wintypes
+
+# Request window closure only; do not escalate to /F.
+ALLOW_FORCE_TERMINATION = False
 
 
 class ProcessController:
@@ -13,7 +20,7 @@ class ProcessController:
         *,
         kill_tree: bool = True,
         poll_interval: float = 0.2,
-        exit_wait_seconds: float = 2.0,
+        exit_wait_seconds: float = 3.0,
         open_ksp_callback: Callable[[], str] | None = None,
     ) -> None:
         self.shortcuts_path = Path(shortcuts_path)
@@ -94,6 +101,83 @@ class ProcessController:
             time.sleep(self.poll_interval)
         return not self.is_process_running(exe_name)
 
+    def _process_ids(self, exe_name: str) -> set[int]:
+        proc = subprocess.run(
+            ["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise RuntimeError(detail or f"tasklist exited with code {proc.returncode}")
+
+        process_ids: set[int] = set()
+        for row in csv.reader(proc.stdout.splitlines()):
+            if len(row) < 2 or row[0].strip().lower() != exe_name.lower():
+                continue
+            try:
+                process_ids.add(int(row[1]))
+            except ValueError:
+                continue
+        return process_ids
+
+    def _window_close_counts(self, exe_name: str, *, send_close: bool) -> tuple[int, int]:
+        if os.name != "nt":
+            raise OSError("Graceful window close is only supported on Windows.")
+
+        process_ids = self._process_ids(exe_name)
+        if not process_ids:
+            return 0, 0
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        enum_windows_proc = ctypes.WINFUNCTYPE(
+            wintypes.BOOL,
+            wintypes.HWND,
+            wintypes.LPARAM,
+        )
+        user32.EnumWindows.argtypes = [enum_windows_proc, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.PostMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.PostMessageW.restype = wintypes.BOOL
+
+        visible_windows = 0
+        close_requests = 0
+
+        @enum_windows_proc
+        def visit_window(hwnd: int, _lparam: int) -> bool:
+            nonlocal visible_windows, close_requests
+            del _lparam
+            if not user32.IsWindowVisible(hwnd):
+                return True
+
+            window_pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+            if window_pid.value not in process_ids:
+                return True
+
+            visible_windows += 1
+            if send_close and user32.PostMessageW(hwnd, 0x0010, 0, 0):
+                close_requests += 1
+            return True
+
+        if not user32.EnumWindows(visit_window, 0):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return visible_windows, close_requests
+
     def _run_taskkill(self, exe_name: str, *, force: bool = False) -> subprocess.CompletedProcess[str]:
         cmd = ["taskkill"]
         if force:
@@ -110,33 +194,80 @@ class ProcessController:
             check=False,
         )
 
-    def _close_single_allowlisted(self, alias: str, exe_name: str) -> str:
+    def _close_single_allowlisted(
+        self,
+        alias: str,
+        exe_name: str,
+        *,
+        force: bool = False,
+    ) -> str:
         if not self.is_process_running(exe_name):
             return f"'{alias}' ({exe_name}) is not currently running."
 
+        if force and ALLOW_FORCE_TERMINATION:
+            try:
+                force_result = self._run_taskkill(exe_name, force=True)
+            except (subprocess.SubprocessError, OSError) as exc:
+                return f"Error force-closing '{alias}' ({exe_name}): {exc}"
+
+            if self._wait_until_stopped(exe_name, self.exit_wait_seconds):
+                print(f"[Process Control] {exe_name} force closed")
+                return f"Force-closed '{alias}' ({exe_name})."
+
+            detail = (force_result.stderr or force_result.stdout).strip()
+            suffix = f" ({detail})" if detail else ""
+            return f"Could not force-close '{alias}' ({exe_name}){suffix}."
+
         try:
-            self._run_taskkill(exe_name, force=False)
-        except (subprocess.SubprocessError, OSError) as exc:
+            visible_windows, close_requests = self._window_close_counts(
+                exe_name,
+                send_close=True,
+            )
+        except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
             return f"Error attempting to close '{alias}' ({exe_name}): {exc}"
 
         if self._wait_until_stopped(exe_name, self.exit_wait_seconds):
             print(f"[Process Control] {exe_name} closed")
-            return f"Closed '{alias}' ({exe_name})."
+            return f"Gracefully closed '{alias}' ({exe_name})."
 
         try:
-            force = self._run_taskkill(exe_name, force=True)
-            print(f"[Process Control] {exe_name} force closed")
+            remaining_windows, _ = self._window_close_counts(
+                exe_name,
+                send_close=False,
+            )
+        except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+            return f"Close request sent to '{alias}' ({exe_name}), but status check failed: {exc}"
+
+        if not ALLOW_FORCE_TERMINATION:
+            if visible_windows == 0:
+                return (
+                    f"'{alias}' ({exe_name}) is running but has no visible window "
+                    "to close gracefully."
+                )
+            if remaining_windows == 0:
+                return (
+                    f"Gracefully closed '{alias}' ({exe_name}) windows; background "
+                    "processes are still running."
+                )
+            return (
+                f"Sent graceful close to {close_requests} window(s) for "
+                f"'{alias}' ({exe_name}), but {remaining_windows} window(s) remain open."
+            )
+
+        try:
+            force_result = self._run_taskkill(exe_name, force=True)
         except (subprocess.SubprocessError, OSError) as exc:
             return f"Error force-closing '{alias}' ({exe_name}): {exc}"
 
         if self._wait_until_stopped(exe_name, self.exit_wait_seconds):
+            print(f"[Process Control] {exe_name} force closed")
             return f"Force-closed '{alias}' ({exe_name})."
 
-        detail = (force.stderr or force.stdout).strip()
+        detail = (force_result.stderr or force_result.stdout).strip() or detail
         suffix = f" ({detail})" if detail else ""
         return f"Could not close '{alias}' ({exe_name}){suffix}."
 
-    def check_and_close_app(self, app_or_process: str) -> str:
+    def check_and_close_app(self, app_or_process: str, *, force: bool = False) -> str:
         try:
             allowlist = self._get_allowlist()
         except (OSError, json.JSONDecodeError, ValueError) as exc:
@@ -151,7 +282,7 @@ class ProcessController:
             )
 
         alias, exe_name = resolved
-        return self._close_single_allowlisted(alias, exe_name)
+        return self._close_single_allowlisted(alias, exe_name, force=force)
 
     def run_kerbal_mode(self) -> str:
         try:
@@ -189,7 +320,7 @@ class ProcessController:
         results.append(ksp_status)
         return " | ".join(results)
 
-    def deactivate_kerbal_mode(self) -> str:
+    def deactivate_kerbal_mode(self, *, force: bool = False) -> str:
         try:
             allowlist = self._get_allowlist()
         except (OSError, json.JSONDecodeError, ValueError) as exc:
@@ -201,7 +332,7 @@ class ProcessController:
 
         alias, exe_name = resolved
         print(f"[Process Control] Kerbal Mode Deactivated")
-        return self._close_single_allowlisted(alias, exe_name)
+        return self._close_single_allowlisted(alias, exe_name, force=force)
 
 
 def build_process_tools(
@@ -215,11 +346,12 @@ def build_process_tools(
         open_ksp_callback=open_ksp_callback,
     )
 
-    def close_application(app_name: str) -> str:
+    def close_application(app_name: str, force: bool = False) -> str:
         """Check if an allowlisted application is running in the background and
         close it safely. Only works for apps in the user's allowed_processes list.
+        Uses graceful shutdown first unless force=True.
         """
-        return controller.check_and_close_app(app_name)
+        return controller.check_and_close_app(app_name, force=force)
 
     def activate_kerbal_mode() -> str:
         """Activate Kerbal Mode: close allowlisted non-essential background apps
@@ -227,10 +359,11 @@ def build_process_tools(
         """
         return controller.run_kerbal_mode()
 
-    def deactivate_kerbal_mode() -> str:
+    def deactivate_kerbal_mode(force: bool = False) -> str:
         """Deactivate Kerbal Mode: close the running Kerbal Space Program game
-        if it is on the allowed processes list.
+        if it is on the allowed processes list. Uses graceful shutdown first
+        unless force=True.
         """
-        return controller.deactivate_kerbal_mode()
+        return controller.deactivate_kerbal_mode(force=force)
 
     return [close_application, activate_kerbal_mode, deactivate_kerbal_mode]
