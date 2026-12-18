@@ -1,3 +1,5 @@
+from typing import Callable
+
 from ..config import GladosConfig
 from ..memory.store import MemoryStore
 from ..memory.tools import build_memory_tools
@@ -7,9 +9,16 @@ from .media_controller import build_media_tools
 from .web_search import build_web_search_tools
 from .science_feed import build_science_feed_tools
 from .scheduler import ReminderScheduler, build_scheduler_tools
+from .ksp_krpc import KRPCFlightMonitor, build_ksp_tools
 
 
-def build_all_tools(cfg: GladosConfig, memory_store: MemoryStore) -> list:
+def build_all_tools(
+    cfg: GladosConfig,
+    memory_store: MemoryStore,
+    *,
+    ksp_monitor: KRPCFlightMonitor | None = None,
+    on_kerbal_mode_change: Callable[[bool], None] | None = None,
+) -> tuple[list, ReminderScheduler]:
     shortcuts_path = cfg.tools_data_dir / "shortcuts.json"
     news_feed_path = cfg.tools_data_dir / "news_feeds.json"
     reminders_path = cfg.tools_data_dir / "reminders.json"
@@ -28,11 +37,14 @@ def build_all_tools(cfg: GladosConfig, memory_store: MemoryStore) -> list:
                 "ksp",
                 use_target_directory=True,
             ),
+            on_kerbal_mode_change=on_kerbal_mode_change,
         )
     )
+    if ksp_monitor is not None:
+        tools.extend(build_ksp_tools(ksp_monitor))
     tools.extend(build_media_tools())
     tools.extend(build_web_search_tools())
     tools.extend(build_science_feed_tools(news_feed_path))
     tools.extend(scheduler_tools)
     
-    return (tools, scheduler)
+    return tools, scheduler

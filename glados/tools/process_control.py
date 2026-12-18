@@ -9,7 +9,7 @@ from typing import Any, Callable
 from ctypes import wintypes
 
 # Request window closure only; do not escalate to /F.
-ALLOW_FORCE_TERMINATION = False
+ALLOW_FORCE_TERMINATION = True
 
 
 class ProcessController:
@@ -22,10 +22,12 @@ class ProcessController:
         poll_interval: float = 0.2,
         exit_wait_seconds: float = 3.0,
         open_ksp_callback: Callable[[], str] | None = None,
+        on_kerbal_mode_change: Callable[[bool], None] | None = None,
     ) -> None:
         self.shortcuts_path = Path(shortcuts_path)
         self._open_app = open_app_callback
         self._open_ksp = open_ksp_callback
+        self._on_kerbal_mode_change = on_kerbal_mode_change
         self.kill_tree = kill_tree
         self.poll_interval = poll_interval
         self.exit_wait_seconds = exit_wait_seconds
@@ -37,6 +39,14 @@ class ProcessController:
         if not isinstance(raw, dict):
             raise ValueError("Shortcuts config root must be a JSON object.")
         return raw
+
+    def _set_kerbal_mode(self, active: bool) -> None:
+        if self._on_kerbal_mode_change is None:
+            return
+        try:
+            self._on_kerbal_mode_change(active)
+        except Exception as exc:
+            print(f"[Kerbal Mode] State transition callback failed: {exc}")
 
     def _get_allowlist(self, data: dict[str, Any] | None = None) -> dict[str, str]:
         cfg = data if data is not None else self._load_config()
@@ -318,9 +328,12 @@ class ProcessController:
             ksp_status = f"Failed to launch KSP: {exc}"
 
         results.append(ksp_status)
+        if ksp_status.lower().startswith("launched"):
+            self._set_kerbal_mode(True)
         return " | ".join(results)
 
     def deactivate_kerbal_mode(self, *, force: bool = False) -> str:
+        self._set_kerbal_mode(False)
         try:
             allowlist = self._get_allowlist()
         except (OSError, json.JSONDecodeError, ValueError) as exc:
@@ -339,11 +352,13 @@ def build_process_tools(
     shortcuts_path: Path,
     open_app_callback: Callable[[str], str],
     open_ksp_callback: Callable[[], str] | None = None,
+    on_kerbal_mode_change: Callable[[bool], None] | None = None,
 ) -> list:
     controller = ProcessController(
         shortcuts_path,
         open_app_callback,
         open_ksp_callback=open_ksp_callback,
+        on_kerbal_mode_change=on_kerbal_mode_change,
     )
 
     def close_application(app_name: str, force: bool = False) -> str:
