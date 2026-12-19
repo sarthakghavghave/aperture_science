@@ -1,13 +1,16 @@
 from _thread import LockType
+import os
 from queue import Empty, Full, Queue
+import sys
 import threading
 import time
 from typing import Any, Callable
 import numpy as np
 import sounddevice as sd
 
-from .audio_capture import play_audio, record_push_to_talk, wait_for_prompt_or_alert
+from .audio_capture import play_audio, wait_for_prompt_or_alert
 from .config import GladosConfig
+from .hotkey import GlobalPushToTalk
 from .llm import create_chat_session, generate_reply
 from .memory.consolidation import save_session_handoff
 from .memory.retrieval import build_startup_context
@@ -228,6 +231,8 @@ def _capture_user_input(
     voice: Any,
     alert_event: _CombinedInputEvent | threading.Event | None,
     *,
+    ptt: GlobalPushToTalk | None = None,
+    interrupt_event: threading.Event | None = None,
     show_prompt: bool = True,
 ) -> str | None:
     """Returns:
@@ -240,31 +245,80 @@ def _capture_user_input(
         alert_event=alert_event,
         show_prompt=show_prompt,
     )
-    if not got_line:
+    interrupted = interrupt_event is not None and interrupt_event.is_set()
+    if not got_line and interrupted and ptt is not None:
+        ptt.consume_trigger()
+    hotkey_triggered = (
+        not got_line
+        and not interrupted
+        and ptt is not None
+        and ptt.consume_trigger()
+    )
+    if not got_line and not hotkey_triggered:
         return ""
 
-    user_cmd = raw_cmd.strip()
+    user_cmd = raw_cmd.strip() if got_line else ""
     if user_cmd:
         if user_cmd.lower() in {"exit", "quit"}:
             return None
         return user_cmd
 
-    # User pressed ENTER on an empty line -> record mic speech until next ENTER
     frames: list[np.ndarray] = []
     stop_event = threading.Event()
 
-    def _callback(indata: Any, frame_count: int, time_info: Any, status: Any) -> None:
+    def _callback(
+        indata: Any,
+        _frame_count: int,
+        _time_info: Any,
+        _status: Any,
+    ) -> None:
         if not stop_event.is_set():
             frames.append(indata.copy().reshape(-1))
 
-    with sd.InputStream(
-        samplerate=cfg.mic_sample_rate,
-        channels=1,
-        dtype="float32",
-        callback=_callback,
-    ):
-        input("Recording... [Press ENTER to stop]")
+    if _SPEECH_LOCK.locked():
+        print("[PTT] Recording skipped while GLaDOS is speaking.")
+        return ""
+
+    ptt_label = "PTT hotkey" if hotkey_triggered else "ENTER"
+    print(
+        f"[Recording via {ptt_label}] Speak now; press the hotkey or ENTER to stop."
+        if hotkey_triggered
+        else "Recording... [Press ENTER or the PTT hotkey to stop]"
+    )
+    if ptt is not None:
+        ptt.set_recording(True)
+    try:
+        with sd.InputStream(
+            samplerate=cfg.mic_sample_rate,
+            channels=1,
+            dtype="float32",
+            callback=_callback,
+        ):
+            while True:
+                if ptt is not None and ptt.consume_trigger():
+                    break
+                if interrupt_event is not None and interrupt_event.is_set():
+                    return ""
+                if os.name == "nt" and sys.stdin.isatty():
+                    import msvcrt
+
+                    while msvcrt.kbhit():
+                        key = msvcrt.getwch()
+                        if key in ("\r", "\n"):
+                            print()
+                            stop_event.set()
+                            break
+                        if key in ("\x00", "\xe0"):
+                            msvcrt.getwch()
+                    if stop_event.is_set():
+                        break
+                time.sleep(0.05)
+            stop_event.set()
+    finally:
         stop_event.set()
+        if ptt is not None:
+            ptt.set_recording(False)
+            ptt.event.clear()
 
     audio_arr = np.concatenate(frames) if frames else np.array([], dtype=np.float32)
 
@@ -345,6 +399,15 @@ def run_assistant(cfg: GladosConfig) -> None:
 
     countdown_player = LocalCountdownPlayer(synthesize_speech, play_audio)
     countdown_player.warm_digits(voice, start_from=10)
+    media_hotkey_enabled = os.environ.get(
+        "GLADOS_PTT_MEDIA_PLAY_PAUSE",
+        "1",
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    ptt = GlobalPushToTalk(
+        os.environ.get("GLADOS_PTT_HOTKEY", "<ctrl>+g"),
+        media_play_pause=media_hotkey_enabled,
+        is_busy=_SPEECH_LOCK.locked,
+    )
 
     chat_client, chat = create_chat_session(
         personality_file=cfg.personality_file,
@@ -401,6 +464,7 @@ def run_assistant(cfg: GladosConfig) -> None:
     print("GLaDOS Voice Core online.\n")
 
     try:
+        ptt.start()
         while True:
             chat, _ = sync_chat_mode(chat)
             if _drain_due_alerts(
@@ -425,7 +489,13 @@ def run_assistant(cfg: GladosConfig) -> None:
                 stt_model,
                 cfg,
                 voice,
-                _CombinedInputEvent(alert_event, telemetry_response_ready),
+                _CombinedInputEvent(
+                    alert_event,
+                    telemetry_response_ready,
+                    ptt.event,
+                ),
+                ptt=ptt,
+                interrupt_event=alert_event,
                 show_prompt=need_prompt,
             )
             need_prompt = True
@@ -474,6 +544,7 @@ def run_assistant(cfg: GladosConfig) -> None:
     except KeyboardInterrupt:
         print("\n[Interrupted — saving session handoff...]")
     finally:
+        ptt.stop()
         ksp_monitor.stop()
         telemetry_stop.set()
         telemetry_worker.join(timeout=5.0)
