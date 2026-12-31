@@ -10,6 +10,7 @@ from .web_search import build_web_search_tools
 from .science_feed import build_science_feed_tools
 from .scheduler import ReminderScheduler, build_scheduler_tools
 from .ksp_krpc import KRPCFlightMonitor, build_ksp_tools
+from .watchlist import build_watchlist_tools
 
 
 def build_all_tools(
@@ -45,6 +46,7 @@ def build_all_tools(
     tools.extend(build_media_tools())
     tools.extend(build_web_search_tools())
     tools.extend(build_science_feed_tools(news_feed_path))
+    tools.extend(build_watchlist_tools(cfg.tools_data_dir))
     tools.extend(scheduler_tools)
     
     return tools, scheduler
