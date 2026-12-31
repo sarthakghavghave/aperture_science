@@ -91,7 +91,7 @@ class GlobalPushToTalk:
             if label in self._reported_keys:
                 return
             self._reported_keys.add(label)
-        print(f"[PTT] Key event detected: {label}")
+        # print(f"[PTT] Key event detected: {label}")
 
     def _request_toggle(self) -> None:
         try:
