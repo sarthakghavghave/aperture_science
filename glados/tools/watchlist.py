@@ -11,6 +11,8 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from ..storage.supabase_store import load_doc, save_doc
+
 from .web_search import WebSearcher
 
 _VALID_MEDIA_TYPES = {"movie", "series"}
@@ -24,10 +26,10 @@ class WatchlistStore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        if not self.path.exists():
-            self._save_items([])
+        load_doc("tools_watchlist", [], self.path)
 
     def _load_items(self) -> tuple[list[dict[str, Any]] | None, str | None]:
+        load_doc("tools_watchlist", [], self.path)
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -44,12 +46,7 @@ class WatchlistStore:
         return data, None
 
     def _save_items(self, items: list[dict[str, Any]]) -> None:
-        temporary_path = self.path.with_suffix(self.path.suffix + ".tmp")
-        temporary_path.write_text(
-            json.dumps(items, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        temporary_path.replace(self.path)
+        save_doc("tools_watchlist", items, self.path)
 
     def list_items(
         self,

@@ -8,6 +8,8 @@ from html import unescape
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
+from ..storage.supabase_store import load_doc
+
 DEFAULT_FEEDS_CONFIG: dict[str, Any] = {
     "default_source": "all",
     "feeds": {
@@ -102,13 +104,10 @@ class ScienceNewsFeed:
     def __init__(self, feeds_path: Path) -> None:
         self.feeds_path = Path(feeds_path)
         self.feeds_path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.feeds_path.exists():
-            self.feeds_path.write_text(
-                json.dumps(DEFAULT_FEEDS_CONFIG, indent=2),
-                encoding="utf-8",
-            )
+        load_doc("tools_news_feeds", DEFAULT_FEEDS_CONFIG, self.feeds_path)
 
     def _load_config(self) -> dict[str, Any]:
+        load_doc("tools_news_feeds", DEFAULT_FEEDS_CONFIG, self.feeds_path)
         raw = json.loads(self.feeds_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             return dict(DEFAULT_FEEDS_CONFIG)

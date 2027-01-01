@@ -3,8 +3,11 @@ import json
 from pathlib import Path
 import queue
 import threading
+import time
 from typing import Any
 import uuid
+
+from ..storage.supabase_store import load_doc, save_doc
 
 try:
     import winsound
@@ -22,9 +25,10 @@ class ReminderScheduler:
         self.alert_queue: queue.Queue[dict[str, Any]] = queue.Queue()
         self.alert_event = threading.Event()
         self._stop_event = threading.Event()
+        self._remote_sync_interval = 30.0
 
-        if not self.reminders_path.exists():
-            self._save_items([])
+        load_doc("tools_reminders", [], self.reminders_path)
+        self._last_remote_sync = time.monotonic()
 
         self._worker = threading.Thread(
             target=self._watch_loop,
@@ -44,9 +48,7 @@ class ReminderScheduler:
             return []
 
     def _save_items(self, items: list[dict[str, Any]]) -> None:
-        tmp = self.reminders_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(items, indent=2), encoding="utf-8")
-        tmp.replace(self.reminders_path)
+        save_doc("tools_reminders", items, self.reminders_path)
 
     def _play_alert_tone(self, kind: str) -> None:
         if winsound is None:
@@ -63,6 +65,9 @@ class ReminderScheduler:
 
     def _watch_loop(self) -> None:
         while not self._stop_event.wait(self._poll_interval):
+            if time.monotonic() - self._last_remote_sync >= self._remote_sync_interval:
+                load_doc("tools_reminders", [], self.reminders_path)
+                self._last_remote_sync = time.monotonic()
             now = self._now()
             countdown_items: list[dict[str, Any]] = []
             due_items: list[dict[str, Any]] = []

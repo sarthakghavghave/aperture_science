@@ -30,9 +30,19 @@ class GladosConfig:
     gemini_model: str = "gemini-3.5-flash-lite"
     temperature: float = 0.85
     mic_sample_rate: int = 16000
+    supabase_url: str = ""
+    supabase_key: str = ""
+    device_name: str = "laptop"
+    use_remote_db: bool = False
 
 
 def get_config() -> GladosConfig:
     load_env_file()
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
-    return GladosConfig()
+    use_remote_db = os.environ.get("USE_REMOTE_DB", "").strip().lower()
+    return GladosConfig(
+        supabase_url=os.environ.get("SUPABASE_URL", "").strip(),
+        supabase_key=os.environ.get("SUPABASE_KEY", "").strip(),
+        device_name=os.environ.get("DEVICE_NAME", "laptop").strip() or "laptop",
+        use_remote_db=use_remote_db in {"1", "true", "yes", "on"},
+    )
