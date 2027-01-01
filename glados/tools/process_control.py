@@ -81,6 +81,12 @@ class ProcessController:
 
     def is_process_running(self, exe_name: str) -> bool:
         try:
+            return self._is_process_running_checked(exe_name)
+        except (subprocess.SubprocessError, OSError, RuntimeError):
+            return False
+
+    def _is_process_running_checked(self, exe_name: str) -> bool:
+        try:
             proc = subprocess.run(
                 ["tasklist", "/FI", f"IMAGENAME eq {exe_name}", "/FO", "CSV", "/NH"],
                 capture_output=True,
@@ -88,8 +94,14 @@ class ProcessController:
                 timeout=5,
                 check=False,
             )
-        except (subprocess.SubprocessError, OSError):
-            return False
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise RuntimeError(f"Could not query tasklist: {exc}") from exc
+
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise RuntimeError(
+                detail or f"tasklist exited with code {proc.returncode}"
+            )
 
         out = proc.stdout.strip()
         if not out or out.startswith("INFO:"):
@@ -315,6 +327,25 @@ class ProcessController:
                 continue
             alias, exe_name = resolved
             results.append(self._close_single_allowlisted(alias, exe_name))
+
+        ksp_resolved = self._resolve_allowlisted_exe("ksp", allowlist)
+        if not ksp_resolved:
+            results.append("'ksp' is not on the allowed processes list; KSP not launched.")
+            return " | ".join(results)
+
+        _, ksp_exe = ksp_resolved
+        try:
+            ksp_running = self._is_process_running_checked(ksp_exe)
+        except (subprocess.SubprocessError, OSError, RuntimeError) as exc:
+            results.append(f"Could not verify whether KSP is running; KSP not launched: {exc}")
+            return " | ".join(results)
+
+        if ksp_running:
+            ksp_status = "KSP is already running; Kerbal Mode activated."
+            results.append(ksp_status)
+            self._set_kerbal_mode(True)
+            print("[Process Control] Kerbal Mode Activated")
+            return " | ".join(results)
 
         try:
             ksp_status = (
